@@ -1,5 +1,6 @@
 /* ═══════════════════════════════════════════════
    SORTOS — Neural Insertion Sort Visualizer
+   script.js
 ═══════════════════════════════════════════════ */
 
 // ── Canvas background (particle constellation) ──────────────────────────────
@@ -156,7 +157,7 @@ function computeSteps(arr) {
         sortedUpTo: i,
         activeIdx:  j + 1,
         compareIdx: j,
-        label: `<span class="msg-amber">${a[j]}</span> ≤ <span class="msg-pink">${key}</span> — found insertion point at index ${j + 1}.`,
+        label: `<span class="msg-amber">${a[j]}</span> ≤ <span class="msg-pink">${key}</span>  found insertion point at index ${j + 1}.`,
         comparisons: totalComps,
       });
     }
@@ -281,20 +282,23 @@ function getNumClass(s, i) {
 }
 
 // ── History Panel ─────────────────────────────────────────────────────────────
+// Stable reference — never null regardless of innerHTML clears
+const _emptyEl = document.getElementById('historyEmpty') || makeEmptyEl();
+
 function renderHistory(currentStepIdx) {
   const histSteps = steps.slice(0, currentStepIdx + 1).filter(s => s.histLabel !== null);
   const scroll    = document.getElementById('historyScroll');
-  const empty     = document.getElementById('historyEmpty');
 
   document.getElementById('passCount').textContent = histSteps.length;
 
   if (histSteps.length === 0) {
     scroll.innerHTML = '';
-    scroll.appendChild(empty);
+    scroll.appendChild(_emptyEl);
     return;
   }
 
-  empty.remove();
+  // Safe remove — only if it's actually in the DOM right now
+  if (_emptyEl.parentNode) _emptyEl.remove();
 
   // Re-build only if count changed (optimisation)
   if (scroll.children.length !== histSteps.length) {
@@ -374,6 +378,7 @@ function togglePlay() {
 }
 
 function startPlay() {
+  Music.resume();
   document.getElementById('playLabel').textContent = 'PAUSE';
   document.getElementById('playIcon').innerHTML = '<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>';
 
@@ -387,6 +392,7 @@ function startPlay() {
 }
 
 function stopPlay() {
+  Music.pause();
   clearInterval(playTimer);
   playTimer = null;
   document.getElementById('playLabel').textContent = 'PLAY';
@@ -401,8 +407,9 @@ function resetSort() {
   // Clear bar DOM so render() builds fresh
   document.getElementById('barsStage').innerHTML = '';
   document.getElementById('barsNums').innerHTML  = '';
-  document.getElementById('historyScroll').innerHTML = '';
-  document.getElementById('historyScroll').appendChild(document.getElementById('historyEmpty') || makeEmptyEl());
+  const scroll = document.getElementById('historyScroll');
+  scroll.innerHTML = '';
+  scroll.appendChild(_emptyEl);  // always use the stable reference
 
   render(0);
 }
@@ -465,6 +472,256 @@ document.addEventListener('keydown', e => {
     case 'r':          resetSort();        break;
   }
 });
+
+// ── Ambient Music Engine (Web Audio API) ─────────────────────────────────────
+//
+//  Design:
+//    • The audio graph is built ONCE on first play, then lives forever.
+//    • Play/Pause  →  ctx.resume() / ctx.suspend()  (no node rebuilding)
+//    • Mute/Unmute →  muteGain 0/1  (context keeps running, no click noise)
+//    • This avoids the InvalidAccessError caused by disconnecting nodes
+//      that were already replaced on a second start() call.
+//
+const Music = (() => {
+
+  // ── Internal state ─────────────────────────────────────────────────────────
+  let ctx       = null;   // AudioContext — created once on first user gesture
+  let masterGain = null;  // overall volume (fades in on first play)
+  let muteGain   = null;  // 0 = muted, 1 = audible — sits after masterGain
+  let graphBuilt = false; // true after buildGraph() runs
+  let muted      = false; // current mute state
+
+  // Drone chord: A-minor pentatonic (A1 E2 A2 D3 E3)
+  const DRONE_FREQS   = [55, 82.41, 110, 146.83, 164.81];
+  const LFO_RATES     = [0.07, 0.11, 0.05, 0.13, 0.09];
+  const OVERTONES     = [1, 2, 3, 4.02];
+  const OVERTONE_GAIN = [0.18, 0.07, 0.04, 0.02];
+
+  // ── Boot: create AudioContext once ────────────────────────────────────────
+  function boot() {
+    if (ctx) return;
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+
+    // masterGain → muteGain → destination
+    masterGain = ctx.createGain();
+    masterGain.gain.setValueAtTime(0, ctx.currentTime);
+
+    muteGain = ctx.createGain();
+    muteGain.gain.setValueAtTime(1, ctx.currentTime);
+
+    masterGain.connect(muteGain);
+    muteGain.connect(ctx.destination);
+  }
+
+  // ── Build the full audio graph (called only once) ─────────────────────────
+  function buildGraph() {
+    if (graphBuilt) return;
+    graphBuilt = true;
+
+    // Synthetic reverb IR
+    const convolver = ctx.createConvolver();
+    const irLen  = ctx.sampleRate * 3.5;
+    const irBuf  = ctx.createBuffer(2, irLen, ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = irBuf.getChannelData(ch);
+      for (let i = 0; i < irLen; i++)
+        d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / irLen, 2.5);
+    }
+    convolver.buffer = irBuf;
+
+    // Wet / dry buses — both feed into masterGain
+    const dry = ctx.createGain(); dry.gain.value = 0.72;
+    const wet = ctx.createGain(); wet.gain.value = 0.35;
+    dry.connect(masterGain);
+    wet.connect(masterGain);
+    convolver.connect(wet);
+
+    // Helper: connect an oscillator chain into both buses
+    function wire(oscNode) {
+      oscNode.connect(dry);
+      oscNode.connect(convolver);
+    }
+
+    // ── Drone pads (sawtooth + lowpass + LFO) ─────────────────────────────
+    DRONE_FREQS.forEach((freq, i) => {
+      const osc     = ctx.createOscillator();
+      const gain    = ctx.createGain();
+      const filter  = ctx.createBiquadFilter();
+      const lfo     = ctx.createOscillator();
+      const lfoGain = ctx.createGain();
+
+      osc.type = 'sawtooth';
+      osc.frequency.value = freq;
+      osc.detune.setValueAtTime(-4, ctx.currentTime);
+      osc.detune.linearRampToValueAtTime(4, ctx.currentTime + 14);
+
+      filter.type = 'lowpass';
+      filter.frequency.value = 600;
+      filter.Q.value = 1.8;
+
+      lfo.type = 'sine';
+      lfo.frequency.value = LFO_RATES[i % LFO_RATES.length];
+      lfoGain.gain.value = 180;
+      lfo.connect(lfoGain);
+      lfoGain.connect(filter.frequency);
+
+      const offset = i * 1.2;
+      gain.gain.setValueAtTime(0, ctx.currentTime + offset);
+      gain.gain.linearRampToValueAtTime(0.12, ctx.currentTime + offset + 4);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      wire(gain);
+
+      osc.start(ctx.currentTime + offset);
+      lfo.start(ctx.currentTime + offset);
+    });
+
+    // ── Overtone shimmer (sine partials) ──────────────────────────────────
+    [DRONE_FREQS[0], DRONE_FREQS[2]].forEach((base, bi) => {
+      OVERTONES.forEach((ratio, oi) => {
+        const osc    = ctx.createOscillator();
+        const gain   = ctx.createGain();
+        const filter = ctx.createBiquadFilter();
+
+        osc.type = 'sine';
+        osc.frequency.value = base * ratio;
+        osc.detune.setValueAtTime(-2, ctx.currentTime);
+        osc.detune.linearRampToValueAtTime(2, ctx.currentTime + 20);
+
+        filter.type = 'bandpass';
+        filter.frequency.value = base * ratio;
+        filter.Q.value = 3;
+
+        const offset = bi * 2 + oi * 0.5;
+        gain.gain.setValueAtTime(0, ctx.currentTime + offset);
+        gain.gain.linearRampToValueAtTime(OVERTONE_GAIN[oi], ctx.currentTime + offset + 6);
+
+        osc.connect(filter);
+        filter.connect(gain);
+        wire(gain);
+        osc.start(ctx.currentTime + offset);
+      });
+    });
+
+    // ── Filtered noise pad ────────────────────────────────────────────────
+    const noiseLen = ctx.sampleRate * 4;
+    const noiseBuf = ctx.createBuffer(1, noiseLen, ctx.sampleRate);
+    const nd = noiseBuf.getChannelData(0);
+    for (let i = 0; i < noiseLen; i++) nd[i] = Math.random() * 2 - 1;
+
+    const noiseSrc = ctx.createBufferSource();
+    noiseSrc.buffer = noiseBuf;
+    noiseSrc.loop   = true;
+
+    const nf1 = ctx.createBiquadFilter();
+    nf1.type = 'bandpass'; nf1.frequency.value = 200; nf1.Q.value = 0.4;
+    const nf2 = ctx.createBiquadFilter();
+    nf2.type = 'lowpass';  nf2.frequency.value = 400;
+
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0, ctx.currentTime);
+    nGain.gain.linearRampToValueAtTime(0.04, ctx.currentTime + 5);
+
+    const nLfo     = ctx.createOscillator();
+    const nLfoGain = ctx.createGain();
+    nLfo.frequency.value  = 0.08;
+    nLfoGain.gain.value   = 0.025;
+    nLfo.connect(nLfoGain);
+    nLfoGain.connect(nGain.gain);
+
+    noiseSrc.connect(nf1); nf1.connect(nf2); nf2.connect(nGain);
+    wire(nGain);
+    noiseSrc.start();
+    nLfo.start();
+
+    // ── Sub pulse ─────────────────────────────────────────────────────────
+    const pulseOsc    = ctx.createOscillator();
+    const pulseGain   = ctx.createGain();
+    const pulseFilter = ctx.createBiquadFilter();
+
+    pulseOsc.type = 'sine';
+    pulseOsc.frequency.value = 55;
+    pulseFilter.type = 'lowpass';
+    pulseFilter.frequency.value = 120;
+    pulseGain.gain.value = 0;
+
+    function schedulePulse(t) {
+      pulseGain.gain.setValueAtTime(0, t);
+      pulseGain.gain.linearRampToValueAtTime(0.18, t + 0.06);
+      pulseGain.gain.exponentialRampToValueAtTime(0.001, t + 1.2);
+      // reschedule only if context is still running
+      setTimeout(() => {
+        if (ctx && ctx.state === 'running') schedulePulse(ctx.currentTime);
+      }, 3200);
+    }
+    schedulePulse(ctx.currentTime + 2);
+
+    pulseOsc.connect(pulseFilter);
+    pulseFilter.connect(pulseGain);
+    wire(pulseGain);
+    pulseOsc.start();
+  }
+
+  // ── Public API ─────────────────────────────────────────────────────────────
+
+  // resume() — called when sort playback starts
+  function resume() {
+    boot();
+    buildGraph();  // no-op after first call
+    ctx.resume().then(() => {
+      // Fade master up
+      masterGain.gain.cancelScheduledValues(ctx.currentTime);
+      masterGain.gain.setValueAtTime(masterGain.gain.value, ctx.currentTime);
+      masterGain.gain.linearRampToValueAtTime(1, ctx.currentTime + 2);
+    });
+  }
+
+  // pause() — called when sort playback pauses/stops
+  function pause() {
+    if (!ctx) return;
+    // Fade out then suspend (keeps all oscillators alive at their current phase)
+    masterGain.gain.cancelScheduledValues(ctx.currentTime);
+    masterGain.gain.setValueAtTime(masterGain.gain.value, ctx.currentTime);
+    masterGain.gain.linearRampToValueAtTime(0, ctx.currentTime + 1.2);
+    setTimeout(() => { if (ctx) ctx.suspend(); }, 1300);
+  }
+
+  // toggleMute() — mute/unmute without affecting play state
+  function toggleMute() {
+    if (!ctx) return;  // nothing playing yet, nothing to mute
+    muted = !muted;
+    muteGain.gain.cancelScheduledValues(ctx.currentTime);
+    muteGain.gain.setValueAtTime(muteGain.gain.value, ctx.currentTime);
+    muteGain.gain.linearRampToValueAtTime(muted ? 0 : 1, ctx.currentTime + 0.3);
+    syncMuteBtn();
+  }
+
+  function syncMuteBtn() {
+    const btn  = document.getElementById('btnMute');
+    const icon = document.getElementById('muteIcon');
+    if (!btn) return;
+    if (muted) {
+      btn.classList.add('muted');
+      btn.title = 'Unmute music';
+      icon.innerHTML = `
+        <line x1="1"  y1="1"  x2="23" y2="23"/>
+        <path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"/>
+        <path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/>
+        <line x1="12" y1="19" x2="12" y2="23"/>
+        <line x1="8"  y1="23" x2="16" y2="23"/>`;
+    } else {
+      btn.classList.remove('muted');
+      btn.title = 'Mute music';
+      icon.innerHTML = `
+        <path d="M9 18V5l12-2v13"/>
+        <circle cx="6" cy="18" r="3"/>
+        <circle cx="18" cy="16" r="3"/>`;
+    }
+  }
+
+  return { resume, pause, toggleMute };
+})();
 
 // ── Init ──────────────────────────────────────────────────────────────────────
 resetSort();
