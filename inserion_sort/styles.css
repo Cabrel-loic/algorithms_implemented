@@ -684,6 +684,18 @@ h1 {
 }
 .btn-reset:hover { background: var(--red-dim); transform: translateY(-1px); }
 
+.btn-mute {
+  padding: 10px 16px;
+  background: transparent;
+  color: var(--green);
+  border-color: rgba(0,255,157,0.35);
+}
+.btn-mute:hover { background: var(--green-dim); transform: translateY(-1px); }
+.btn-mute.muted {
+  color: var(--text-dim);
+  border-color: var(--border);
+}
+
 .speed-wrap {
   display: flex;
   align-items: center;

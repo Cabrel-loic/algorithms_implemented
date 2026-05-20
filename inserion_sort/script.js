@@ -142,7 +142,7 @@ function computeSteps(arr) {
       snap({
         sortedUpTo: i,
         activeIdx:  j + 1,
-        label: `Shifted <span class="msg-amber">${a[j]}</span> to position ${j + 1}.`,
+        label: `Shifted <span class="msg-amber">${a[j]}</span> → position ${j + 1}.`,
         comparisons: totalComps,
         shifts: totalShifts,
       });
@@ -374,6 +374,7 @@ function togglePlay() {
 }
 
 function startPlay() {
+  Music.start();
   document.getElementById('playLabel').textContent = 'PAUSE';
   document.getElementById('playIcon').innerHTML = '<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>';
 
@@ -465,6 +466,289 @@ document.addEventListener('keydown', e => {
     case 'r':          resetSort();        break;
   }
 });
+
+// ── Ambient Music Engine (Web Audio API) ─────────────────────────────────────
+const Music = (() => {
+  let ctx        = null;
+  let masterGain = null;
+  let isPlaying  = false;
+  let nodes      = [];   // all running source nodes
+
+  // Drone chord frequencies (Amin pentatonic — spacious, non-tonal clash)
+  const DRONE_FREQS = [55, 82.41, 110, 146.83, 164.81];  // A1 E2 A2 D3 E3
+
+  // Pad overtone ratios layered on each drone
+  const OVERTONES = [1, 2, 3, 4.02];
+  const OVERTONE_GAINS = [0.18, 0.07, 0.04, 0.02];
+
+  // LFO rates for slow filter / gain modulation
+  const LFO_RATES = [0.07, 0.11, 0.05, 0.13];
+
+  function boot() {
+    if (ctx) return;
+    ctx        = new (window.AudioContext || window.webkitAudioContext)();
+    masterGain = ctx.createGain();
+    masterGain.gain.setValueAtTime(0, ctx.currentTime);
+    masterGain.connect(ctx.destination);
+  }
+
+  // ── Slowly morphing drone pad ──────────────────────────────────────────────
+  function buildDrone(freq, lfoRate, delayOffset) {
+    const osc      = ctx.createOscillator();
+    const oscGain  = ctx.createGain();
+    const filter   = ctx.createBiquadFilter();
+    const lfo      = ctx.createOscillator();
+    const lfoGain  = ctx.createGain();
+
+    osc.type      = 'sawtooth';
+    osc.frequency.value = freq;
+
+    // slight detune drift — makes it breathe
+    osc.detune.setValueAtTime(-4, ctx.currentTime);
+    osc.detune.linearRampToValueAtTime(4, ctx.currentTime + 14);
+
+    filter.type            = 'lowpass';
+    filter.frequency.value = 600;
+    filter.Q.value         = 1.8;
+
+    lfo.type           = 'sine';
+    lfo.frequency.value = lfoRate;
+    lfoGain.gain.value  = 180;   // modulates filter cutoff ±180 Hz
+
+    lfo.connect(lfoGain);
+    lfoGain.connect(filter.frequency);
+
+    oscGain.gain.value = 0.0;
+    // fade in with offset so drones don't all appear at once
+    oscGain.gain.setValueAtTime(0, ctx.currentTime + delayOffset);
+    oscGain.gain.linearRampToValueAtTime(0.12, ctx.currentTime + delayOffset + 4);
+
+    osc.connect(filter);
+    filter.connect(oscGain);
+    oscGain.connect(masterGain);
+
+    osc.start(ctx.currentTime + delayOffset);
+    lfo.start(ctx.currentTime + delayOffset);
+
+    return [osc, lfo];
+  }
+
+  // ── Shimmering overtone layer ─────────────────────────────────────────────
+  function buildOvertone(baseFreq, ratio, gainVal, startOffset) {
+    const osc      = ctx.createOscillator();
+    const gain     = ctx.createGain();
+    const filter   = ctx.createBiquadFilter();
+
+    osc.type = 'sine';
+    osc.frequency.value = baseFreq * ratio;
+    osc.detune.setValueAtTime(-2, ctx.currentTime);
+    osc.detune.linearRampToValueAtTime(2, ctx.currentTime + 20);
+
+    filter.type = 'bandpass';
+    filter.frequency.value = baseFreq * ratio;
+    filter.Q.value = 3;
+
+    gain.gain.setValueAtTime(0, ctx.currentTime + startOffset);
+    gain.gain.linearRampToValueAtTime(gainVal, ctx.currentTime + startOffset + 6);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(masterGain);
+    osc.start(ctx.currentTime + startOffset);
+
+    return osc;
+  }
+
+  // ── Filtered noise pad (space texture) ────────────────────────────────────
+  function buildNoisePad() {
+    const bufferSize = ctx.sampleRate * 4;
+    const buffer     = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data       = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+
+    const source  = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop   = true;
+
+    const filter1 = ctx.createBiquadFilter();
+    filter1.type  = 'bandpass';
+    filter1.frequency.value = 200;
+    filter1.Q.value = 0.4;
+
+    const filter2 = ctx.createBiquadFilter();
+    filter2.type  = 'lowpass';
+    filter2.frequency.value = 400;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0, ctx.currentTime);
+    gain.gain.linearRampToValueAtTime(0.04, ctx.currentTime + 5);
+
+    // LFO on noise gain — makes it swell gently
+    const lfo     = ctx.createOscillator();
+    const lfoGain = ctx.createGain();
+    lfo.frequency.value = 0.08;
+    lfoGain.gain.value  = 0.025;
+    lfo.connect(lfoGain);
+    lfoGain.connect(gain.gain);
+
+    source.connect(filter1);
+    filter1.connect(filter2);
+    filter2.connect(gain);
+    gain.connect(masterGain);
+
+    source.start();
+    lfo.start();
+
+    return [source, lfo];
+  }
+
+  // ── Subtle pulse (heartbeat of the algo) ──────────────────────────────────
+  function buildPulse() {
+    const osc    = ctx.createOscillator();
+    const gain   = ctx.createGain();
+    const filter = ctx.createBiquadFilter();
+
+    osc.type = 'sine';
+    osc.frequency.value = 55;   // very low sub thud
+
+    filter.type = 'lowpass';
+    filter.frequency.value = 120;
+
+    gain.gain.value = 0;
+
+    // Schedule repeating soft pulse every ~3.2s
+    function schedulePulse(t) {
+      gain.gain.setValueAtTime(0,    t);
+      gain.gain.linearRampToValueAtTime(0.18, t + 0.06);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 1.2);
+      setTimeout(() => { if (isPlaying) schedulePulse(ctx.currentTime); }, 3200);
+    }
+    schedulePulse(ctx.currentTime + 2);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(masterGain);
+    osc.start();
+
+    return osc;
+  }
+
+  // ── Reverb (convolver with synthetic IR) ─────────────────────────────────
+  function buildReverb() {
+    const convolver = ctx.createConvolver();
+    const rate      = ctx.sampleRate;
+    const length    = rate * 3.5;
+    const impulse   = ctx.createBuffer(2, length, rate);
+
+    for (let ch = 0; ch < 2; ch++) {
+      const d = impulse.getChannelData(ch);
+      for (let i = 0; i < length; i++) {
+        d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, 2.5);
+      }
+    }
+
+    convolver.buffer = impulse;
+
+    const wet  = ctx.createGain();
+    const dry  = ctx.createGain();
+    wet.gain.value = 0.35;
+    dry.gain.value = 0.72;
+
+    // Insert reverb between masterGain and destination
+    masterGain.disconnect(ctx.destination);
+
+    masterGain.connect(dry);
+    masterGain.connect(convolver);
+    convolver.connect(wet);
+
+    dry.connect(ctx.destination);
+    wet.connect(ctx.destination);
+  }
+
+  // ── Public API ────────────────────────────────────────────────────────────
+  function start() {
+    if (isPlaying) return;
+    boot();
+    if (ctx.state === 'suspended') ctx.resume();
+    isPlaying = true;
+
+    buildReverb();
+
+    // Drones — staggered entry
+    DRONE_FREQS.forEach((freq, i) => {
+      const ns = buildDrone(freq, LFO_RATES[i % LFO_RATES.length], i * 1.2);
+      nodes.push(...ns);
+    });
+
+    // Overtones on root and fifth
+    [DRONE_FREQS[0], DRONE_FREQS[2]].forEach((base, bi) => {
+      OVERTONES.forEach((ratio, oi) => {
+        const n = buildOvertone(base, ratio, OVERTONE_GAINS[oi], bi * 2 + oi * 0.5);
+        nodes.push(n);
+      });
+    });
+
+    // Noise pad + pulse
+    nodes.push(...buildNoisePad());
+    nodes.push(buildPulse());
+
+    // Fade master in
+    masterGain.gain.cancelScheduledValues(ctx.currentTime);
+    masterGain.gain.setValueAtTime(masterGain.gain.value, ctx.currentTime);
+    masterGain.gain.linearRampToValueAtTime(1, ctx.currentTime + 3);
+
+    updateMuteBtn(false);
+  }
+
+  function stop() {
+    if (!isPlaying || !ctx) return;
+
+    // Fade out then kill all nodes
+    masterGain.gain.cancelScheduledValues(ctx.currentTime);
+    masterGain.gain.setValueAtTime(masterGain.gain.value, ctx.currentTime);
+    masterGain.gain.linearRampToValueAtTime(0, ctx.currentTime + 2);
+
+    setTimeout(() => {
+      nodes.forEach(n => { try { n.stop(); } catch(_) {} });
+      nodes = [];
+      isPlaying = false;
+    }, 2200);
+
+    updateMuteBtn(true);
+  }
+
+  function toggle() {
+    isPlaying ? stop() : start();
+  }
+
+  function setVolume(v) {
+    if (!masterGain) return;
+    masterGain.gain.cancelScheduledValues(ctx.currentTime);
+    masterGain.gain.setValueAtTime(masterGain.gain.value, ctx.currentTime);
+    masterGain.gain.linearRampToValueAtTime(v, ctx.currentTime + 0.3);
+  }
+
+  function updateMuteBtn(muted) {
+    const btn  = document.getElementById('btnMute');
+    const icon = document.getElementById('muteIcon');
+    if (!btn) return;
+    if (muted) {
+      btn.classList.add('muted');
+      btn.title = 'Unmute';
+      icon.innerHTML = `<line x1="1" y1="1" x2="23" y2="23"/>
+        <path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"/>
+        <path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/>
+        <line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/>`;
+    } else {
+      btn.classList.remove('muted');
+      btn.title = 'Mute';
+      icon.innerHTML = `<path d="M9 18V5l12-2v13"/>
+        <circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>`;
+    }
+  }
+
+  return { start, stop, toggle, setVolume };
+})();
 
 // ── Init ──────────────────────────────────────────────────────────────────────
 resetSort();
