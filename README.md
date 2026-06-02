@@ -54,8 +54,8 @@ All skill levels welcome — whether you want to fix a typo, add a new algorithm
 ### 1. Fork & Clone
 
 ```bash
-git clone https://github.com/your-username/sortos.git
-cd sortos
+git clone https://github.com/Cabrel-loic/algorithms_implemented/edit/main/README.md
+cd algorithms_implemented
 ```
 
 ### 2. Pick something to work on
