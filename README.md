@@ -54,7 +54,7 @@ All skill levels welcome — whether you want to fix a typo, add a new algorithm
 ### 1. Fork & Clone
 
 ```bash
-git clone https://github.com/Cabrel-loic/algorithms_implemented/edit/main/README.md
+git clone https://github.com/Cabrel-loic/algorithms_implemented.git
 cd algorithms_implemented
 ```
 
