@@ -1,4 +1,4 @@
-// ── YouTube Music Engine ─────────────────────────────────────────────────────
+﻿// ── YouTube Music Engine ─────────────────────────────────────────────────────
 //
 //  Uses the YouTube IFrame Player API (hidden player, no visible UI).
 //  Play/Pause  → player.playVideo() / player.pauseVideo()
