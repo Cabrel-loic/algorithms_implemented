@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bubble Sort | SortOS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="app">
+    <section class="hero">
+      <nav class="topbar" aria-label="Algorithm navigation">
+        <a href="../insertion_sort/index.html">Insertion Sort</a>
+        <span>SortOS</span>
+        <strong>Bubble Sort</strong>
+      </nav>
+
+      <div class="hero-grid">
+        <div class="intro">
+          <p class="eyebrow">Adjacent pair sorting</p>
+          <h1>Bubble Sort</h1>
+          <p class="summary">
+            Bubble sort walks through the array, compares neighboring values, and swaps them when they are out of order.
+            After each full pass, the largest remaining value settles into its final position.
+          </p>
+          <div class="facts" aria-label="Complexity facts">
+            <div><span>Best</span><strong>O(n)</strong></div>
+            <div><span>Average</span><strong>O(n^2)</strong></div>
+            <div><span>Worst</span><strong>O(n^2)</strong></div>
+            <div><span>Space</span><strong>O(1)</strong></div>
+          </div>
+        </div>
+
+        <aside class="control-panel" aria-label="Controls">
+          <label for="arrayInput">Array values</label>
+          <textarea id="arrayInput" spellcheck="false">6, 2, 8, 4, 10</textarea>
+          <div class="button-grid">
+            <button type="button" id="loadBtn" class="soft">Load</button>
+            <button type="button" id="randomBtn" class="soft">Random</button>
+            <button type="button" id="bestBtn" class="soft">Best case</button>
+            <button type="button" id="worstBtn" class="soft">Worst case</button>
+          </div>
+          <label for="speedSlider">Speed <output id="speedValue">5x</output></label>
+          <input id="speedSlider" type="range" min="1" max="10" value="5" />
+        </aside>
+      </div>
+    </section>
+
+    <section class="workspace" aria-label="Bubble sort visualizer">
+      <div class="stats-strip">
+        <div><span>Comparisons</span><strong id="comparisonCount">0</strong></div>
+        <div><span>Swaps</span><strong id="swapCount">0</strong></div>
+        <div><span>Pass</span><strong id="passCount">0</strong></div>
+        <div><span>Step</span><strong id="stepCount">0 / 0</strong></div>
+      </div>
+
+      <section class="stage">
+        <div class="stage-head">
+          <div>
+            <span class="section-label">Array stage</span>
+            <h2 id="phaseTitle">Ready</h2>
+          </div>
+          <div class="legend">
+            <span><i class="dot compare"></i>Compare</span>
+            <span><i class="dot swap"></i>Swap</span>
+            <span><i class="dot sorted"></i>Sorted</span>
+          </div>
+        </div>
+
+        <div id="bars" class="bars" aria-live="polite"></div>
+        <div id="numbers" class="numbers"></div>
+        <div class="message" id="message">Press Step or Play to start the first pass.</div>
+        <div class="progress" aria-hidden="true"><span id="progressFill"></span></div>
+
+        <div class="controls" aria-label="Playback controls">
+          <button type="button" id="backBtn" class="icon-btn" title="Back" aria-label="Back">
+            <svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
+          </button>
+          <button type="button" id="playBtn" class="primary">
+            <svg id="playIcon" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+            <span id="playText">Play</span>
+          </button>
+          <button type="button" id="stepBtn" class="icon-btn wide" title="Step" aria-label="Step">
+            <span>Step</span>
+            <svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+          <button type="button" id="resetBtn" class="icon-btn wide" title="Reset" aria-label="Reset">
+            <svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7M3 4v7h7"/></svg>
+            <span>Reset</span>
+          </button>
+        </div>
+      </section>
+
+      <aside class="timeline" aria-label="Pass history">
+        <div class="timeline-head">
+          <span class="section-label">Pass history</span>
+          <strong id="historyCount">0</strong>
+        </div>
+        <div id="history" class="history">
+          <p class="empty">No completed passes yet.</p>
+        </div>
+      </aside>
+    </section>
+  </main>
+
+  <script src="script.js"></script>
+</body>
+</html>

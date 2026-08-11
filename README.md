@@ -1,4 +1,4 @@
-# [SORTOS] — Algorithm Visualizer
+﻿# [SORTOS] — Algorithm Visualizer
 
 > An open-source, browser-based algorithm visualizer built with pure HTML, CSS, and JavaScript. No frameworks. No build tools. Just open `index.html` and go.
 
@@ -6,7 +6,7 @@
 
 ## What is this?
 
-SortOS is a visual and auditory learning tool for understanding sorting algorithms. Right now it features **Insertion Sort** — with step-by-step animation, live comparison/shift counters, pass history, and a procedurally generated ambient soundtrack powered by the Web Audio API.
+SortOS is a visual learning tool for understanding sorting algorithms. Right now it features **Insertion Sort** and **Bubble Sort** with step-by-step animation, live counters, pass history, custom input, and random arrays.
 
 The goal is to grow this into a full library of algorithms, visualized beautifully, accessible to anyone learning computer science.
 
@@ -14,7 +14,7 @@ The goal is to grow this into a full library of algorithms, visualized beautiful
 
 ## Live Demo
 
-Open `insertion_sort/index.html` directly in your browser. No server required (though VS Code Live Server works great).
+Open `insertion_sort/index.html` or `bubble_sort/index.html` directly in your browser. No server required (though VS Code Live Server works great).
 
 ---
 
@@ -24,8 +24,12 @@ Open `insertion_sort/index.html` directly in your browser. No server required (t
 sortos/
 ├── insertion_sort/
 │   ├── index.html      # Markup & layout
-│   ├── style.css       # All visual styling
+│   ├── styles.css      # All visual styling
 │   └── script.js       # Algorithm logic, animation, music engine
+├── bubble_sort/
+│   ├── index.html      # Markup & layout
+│   ├── styles.css      # All visual styling
+│   └── script.js       # Algorithm logic and animation
 └── README.md
 ```
 
@@ -83,7 +87,6 @@ Write a short description of what you changed and why. Screenshots or screen rec
 These are suggestions, not requirements. Build whatever excites you.
 
 **New Algorithms**
-- Bubble Sort
 - Selection Sort
 - Merge Sort
 - Quick Sort
@@ -130,7 +133,7 @@ These are suggestions, not requirements. Build whatever excites you.
 These are loose — readability matters more than rules.
 
 - **No frameworks, no build tools.** Everything must work by opening an HTML file in a browser.
-- **One folder per algorithm.** Keep `index.html`, `style.css`, and `script.js` together inside a named folder like `bubble_sort/`.
+- **One folder per algorithm.** Keep `index.html`, `styles.css`, and `script.js` together inside a named folder like `bubble_sort/`.
 - **Reuse the visual style.** The CSS variables in `style.css` define the color palette and fonts — new algorithm pages should feel like part of the same family.
 - **Comment your algorithm logic.** The step-computation function is the heart of each visualizer — make it readable for someone learning the algorithm.
 - **No minification in source.** Keep code formatted and human-readable.
